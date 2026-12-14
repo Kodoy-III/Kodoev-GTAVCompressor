@@ -1,0 +1,8 @@
+﻿build/
+build_vs/
+out/
+ragekit/
+*.exe
+*.tmp
+*.ini
+GTA5OptimizerSkipList.txt
