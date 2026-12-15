@@ -3,7 +3,7 @@
 a some lightweight, native Win32 C++20 asset optimizer and bloat analyzer blah blah for GTA V (powered by `ragekit`). Built for low-end PCs with zero bloated GUI frameworks, woooow, how great... (apparently it doesn't run on win7 so i don know i have to fix it or something...)
 
 ## features (and teetees)
-- **Texture Optimizer:** Downscales oversized YTD & embedded YDR textures (`1/2`, `1/4`, `1/8`) with custom minimum resolution thresholds and vector-aware normal map downsampling.
+- **Texture Optimizer:** Downscales XXL oversized YTD & embedded YDR textures (`1/2`, `1/4`, `1/8`) with custom minimum resolution thresholds and vector-aware normal map downsampling.
 - **[Test] Fast Mip-Chain Trimming:** Instantly drops top mipmap levels without decoding/re-encoding (with fallback to re-encoding or skipping).
 - **HI Cleaner:** Strips `+hi.ytd`, `+hidr.ytd`, `+hifr.ytd`, and optional `_hi.ydr` / `_hi.yft` models in a single RPF pass.
 - **LOD Reduction:** Replaces High LOD geometry with Medium LOD in `.ydr` drawables.
