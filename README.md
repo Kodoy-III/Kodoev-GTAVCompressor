@@ -23,4 +23,4 @@ cmake --build build --config Release
 
 
 Some benchmark or whatever...
-x64w.rpf: 893.92 MiB -> 528.62 MiB | 4,629 textures resized | 150 HI assets removed | 0 errors (and I think game will just crash while loading with some default win error text because im tellin ya this program needs to be tested)
+x64w.rpf: 893.92 MiB -> 528.62 MiB | 4,629 textures resized | 150 HI assets removed | 0 errors (and I think after this shi the game will just crash while loading with some default win error text because im tellin ya this program needs to be tested)
