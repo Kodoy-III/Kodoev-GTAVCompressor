@@ -15,7 +15,7 @@ A lightweight, native Win32 C++20 asset optimizer and bloat analyzer for GTA V (
 ```bash
 cmake -B build
 cmake --build build --config Release
-
+```
 
 
 
