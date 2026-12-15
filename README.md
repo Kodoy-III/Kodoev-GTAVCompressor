@@ -15,3 +15,11 @@ A lightweight, native Win32 C++20 asset optimizer and bloat analyzer for GTA V (
 ```bash
 cmake -B build
 cmake --build build --config Release
+
+
+
+
+
+
+Some benchmark or whatever...
+x64w.rpf: 893.92 MiB -> 528.62 MiB | 4,629 textures resized | 150 HI assets removed | 0 errors
