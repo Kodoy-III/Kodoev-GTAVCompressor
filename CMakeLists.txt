@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.15)
-project(KodoevGTAVOptimizer LANGUAGES CXX)
+project(KodoevGTAVCompressor LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,14 +18,14 @@ else()
 endif()
 
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
-add_executable(GTA5Optimizer WIN32 src/gui_refactored.cpp)
+add_executable(GTA5Compressor WIN32 src/gui_refactored.cpp)
 
-target_include_directories(GTA5Optimizer PRIVATE
+target_include_directories(GTA5Compressor PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_link_libraries(GTA5Optimizer PRIVATE
+target_link_libraries(GTA5Compressor PRIVATE
     ragekit::ragekit
     comctl32
     comdlg32
