@@ -24,7 +24,6 @@
 #include <ragekit/ragekit.h>
 
 namespace fs = std::filesystem;
-using namespace rk;
 
 struct StopError : std::runtime_error {
     StopError() : std::runtime_error("Stopped by user") {}
@@ -92,9 +91,32 @@ private:
         return s;
     }
 
+    static std::string NormSlashes(std::string s) {
+        for (char& c : s) if (c == '\\') c = '/';
+        return s;
+    }
+
     static std::string FormatMiB(uint64_t b) {
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%.2f MiB", static_cast<double>(b) / (1024.0 * 1024.0));
+        return buf;
+    }
+
+    static std::string FormatDuration(long long ms) {
+        double sec = static_cast<double>(ms) / 1000.0;
+        char buf[64];
+        if (sec >= 3600.0) {
+            int hrs = static_cast<int>(sec) / 3600;
+            int mins = (static_cast<int>(sec) % 3600) / 60;
+            double rem = sec - hrs * 3600.0 - mins * 60.0;
+            std::snprintf(buf, sizeof(buf), "%dh %dm %.1fs", hrs, mins, rem);
+        } else if (sec >= 60.0) {
+            int mins = static_cast<int>(sec) / 60;
+            double rem = sec - mins * 60.0;
+            std::snprintf(buf, sizeof(buf), "%dm %.1fs", mins, rem);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%.2fs", sec);
+        }
         return buf;
     }
 
@@ -138,11 +160,11 @@ private:
 
     static bool IsSkipped(const std::string& raw, const std::vector<std::string>& pats) {
         if (pats.empty() || raw.empty()) return false;
-        std::string norm = ToLower(raw);
-        for (char& c : norm) if (c == '\\') c = '/';
+        std::string norm = NormSlashes(ToLower(raw));
         auto slash = norm.find_last_of('/');
         std::string base = (slash == std::string::npos) ? norm : norm.substr(slash + 1);
-        for (const auto& p : pats) {
+        for (const auto& raw_p : pats) {
+            std::string p = NormSlashes(raw_p);
             if (!p.empty() && (WildcardMatch(norm, p) || WildcardMatch(base, p) || norm.find(p) != std::string::npos))
                 return true;
         }
@@ -179,10 +201,10 @@ private:
         }
     }
 
-    static Rpf OpenTempRpfForVerify(const fs::path& tmp, const std::string& final_name, RpfEncryption enc) {
-        if (enc != RpfEncryption::Ng) return Rpf::open(tmp.string());
-        Bytes vb = rsc::read_file(tmp.string());
-        return Rpf::open_memory(std::move(vb), final_name);
+    static rk::Rpf OpenTempRpfForVerify(const fs::path& tmp, const std::string& final_name, rk::RpfEncryption enc) {
+        if (enc != rk::RpfEncryption::Ng) return rk::Rpf::open(tmp.string());
+        rk::Bytes vb = rk::rsc::read_file(tmp.string());
+        return rk::Rpf::open_memory(std::move(vb), final_name);
     }
 
     static bool TryMipBytes(const std::string& fmt, uint32_t w, uint32_t h, size_t& out) {
@@ -198,9 +220,9 @@ private:
         return false;
     }
 
-    static bool TryFastMipSlice(const Texture& orig, unsigned passes, Texture& out) {
+    static bool TryFastMipSlice(const rk::Texture& orig, unsigned passes, rk::Texture& out) {
         if (!passes || orig.levels <= passes || orig.data.empty()) return false;
-        std::string fmt = ToLower(texture_format_name(orig.format));
+        std::string fmt = ToLower(rk::texture_format_name(orig.format));
         uint32_t w = orig.width, h = orig.height, nw = w, nh = h;
         size_t total = 0, drop = 0;
         for (unsigned l = 0; l < orig.levels; ++l) {
@@ -227,11 +249,11 @@ private:
         return true;
     }
 
-    static bool IsNormalMap(const Texture& t) {
-        if (t.format == TextureFormat::A8 || t.format == TextureFormat::L8 ||
-            t.format == TextureFormat::L16 || t.format == TextureFormat::ATI1 ||
-            t.format == TextureFormat::Unknown) return false;
-        if (t.usage() == TextureUsage::Normal) return true;
+    static bool IsNormalMap(const rk::Texture& t) {
+        if (t.format == rk::TextureFormat::A8 || t.format == rk::TextureFormat::L8 ||
+            t.format == rk::TextureFormat::L16 || t.format == rk::TextureFormat::ATI1 ||
+            t.format == rk::TextureFormat::Unknown) return false;
+        if (t.usage() == rk::TextureUsage::Normal) return true;
         auto n = ToLower(t.name);
         for (auto s : {"_n", "_nm", "_nrm", "_norm", "_normal", "_bump", "-n", "-nm", "-norm"}) {
             if (EndsWith(n, s) || n.find(std::string(s) + ".") != std::string::npos) return true;
@@ -239,8 +261,8 @@ private:
         return false;
     }
 
-    static Image DownsampleNormal(const Image& img) {
-        Image out;
+    static rk::Image DownsampleNormal(const rk::Image& img) {
+        rk::Image out;
         out.width = std::max(1u, img.width / 2); out.height = std::max(1u, img.height / 2);
         out.rgba.resize(static_cast<size_t>(out.width) * out.height * 4);
         for (uint32_t y = 0; y < out.height; ++y) {
@@ -268,34 +290,35 @@ private:
         return out;
     }
 
-    static Texture EncodeNormalMips(const Image& base, TextureFormat fmt, const std::string& name, uint32_t req) {
+    static rk::Texture EncodeNormalMips(const rk::Image& base, rk::TextureFormat fmt, const std::string& name, uint32_t req) {
         uint32_t max_l = 1;
         for (uint32_t w = base.width, h = base.height; w > 1 || h > 1; w = std::max(1u, w / 2), h = std::max(1u, h / 2)) ++max_l;
         uint32_t lvls = req == 0 ? max_l : std::min(req, max_l);
-        Image cur = base;
-        Texture res = encode_texture(cur, fmt, name, 1);
+        rk::Image cur = base;
+        rk::Texture res = rk::encode_texture(cur, fmt, name, 1);
         for (uint32_t l = 1; l < lvls; ++l) {
             cur = DownsampleNormal(cur);
-            Texture lvl = encode_texture(cur, fmt, name, 1);
+            rk::Texture lvl = rk::encode_texture(cur, fmt, name, 1);
             res.data.insert(res.data.end(), lvl.data.begin(), lvl.data.end());
         }
         res.levels = static_cast<uint8_t>(lvls);
         return res;
     }
 
-    bool OptimizeDict(TextureDictionary& dict, const OptimizeConfig& cfg, uint64_t& saved_bytes, unsigned& resized_cnt, unsigned& fast_cnt) const {
+    bool OptimizeDict(rk::TextureDictionary& dict, const OptimizeConfig& cfg, uint64_t& saved_bytes,
+                      unsigned& resized_cnt, unsigned& fast_cnt, unsigned& skipped_tex) const {
         if (dict.textures.empty()) return false;
-        struct Out { uint64_t saved = 0; bool resized = false, fast = false; };
+        struct Out { uint64_t saved = 0; bool resized = false, fast = false, skipped = false; };
         std::vector<Out> outs(dict.textures.size());
         std::atomic<size_t> next{0};
         std::atomic<bool> stop_hit{false};
 
         auto work = [&](size_t i) {
             auto& tex = dict.textures[i];
-            if (IsSkipped(tex.name, cfg.skip_patterns)) return;
-            if (tex.width <= cfg.threshold && tex.height <= cfg.threshold) return;
-            if (tex.usage() == TextureUsage::DoNotOptimize || tex.usage() == TextureUsage::SkipProcessing) return;
-            if (tex.depth != 1 || (tex.gen9 && tex.gen9->dimension != 1) || tex.format == TextureFormat::Unknown) return;
+            if (IsSkipped(tex.name, cfg.skip_patterns)) { outs[i].skipped = true; return; }
+            if (tex.width <= cfg.threshold && tex.height <= cfg.threshold) { outs[i].skipped = true; return; }
+            if (tex.usage() == rk::TextureUsage::DoNotOptimize || tex.usage() == rk::TextureUsage::SkipProcessing) { outs[i].skipped = true; return; }
+            if (tex.depth != 1 || (tex.gen9 && tex.gen9->dimension != 1) || tex.format == rk::TextureFormat::Unknown) { outs[i].skipped = true; return; }
 
             uint64_t old_sz = tex.data.size();
             unsigned passes = 0;
@@ -304,19 +327,19 @@ private:
                 if (pw / 2u < 4u || ph / 2u < 4u) break;
                 pw /= 2u; ph /= 2u; ++passes;
             }
-            if (!passes) return;
+            if (!passes) { outs[i].skipped = true; return; }
 
             try {
-                Texture out;
+                rk::Texture out;
                 bool used_fast = false;
                 if (cfg.fast_mip && TryFastMipSlice(tex, passes, out)) used_fast = true;
-                else if (cfg.mip_trim_only) return;
+                else if (cfg.mip_trim_only) { outs[i].skipped = true; return; }
                 else {
                     bool norm = IsNormalMap(tex);
-                    Image img = decode_texture(tex, 0);
-                    for (unsigned p = 0; p < passes; ++p) img = norm ? DownsampleNormal(img) : downsample(img);
+                    rk::Image img = rk::decode_texture(tex, 0);
+                    for (unsigned p = 0; p < passes; ++p) img = norm ? DownsampleNormal(img) : rk::downsample(img);
                     out = norm ? EncodeNormalMips(img, tex.format, tex.name, tex.levels)
-                               : encode_texture(img, tex.format, tex.name, tex.levels);
+                               : rk::encode_texture(img, tex.format, tex.name, tex.levels);
                     out.depth = tex.depth; out.usage_data = tex.usage_data;
                     out.extra_flags = tex.extra_flags; out.unk32 = tex.unk32; out.gen9 = tex.gen9;
                     if (tex.gen9) {
@@ -328,8 +351,10 @@ private:
                     }
                 }
                 if (out.data.size() < old_sz) {
-                    outs[i] = {old_sz - out.data.size(), true, used_fast};
+                    outs[i] = {old_sz - out.data.size(), true, used_fast, false};
                     tex = std::move(out);
+                } else {
+                    outs[i].skipped = true;
                 }
             } catch (const StopError&) { throw; }
             catch (...) {}
@@ -355,38 +380,39 @@ private:
         }
 
         bool any = false;
-        for (const auto& o : outs) if (o.resized) {
-            saved_bytes += o.saved; ++resized_cnt; if (o.fast) ++fast_cnt; any = true;
+        for (const auto& o : outs) {
+            if (o.resized) { saved_bytes += o.saved; ++resized_cnt; if (o.fast) ++fast_cnt; any = true; }
+            else if (o.skipped) ++skipped_tex;
         }
         return any;
     }
 
-    static Rpf OpenChildSafe(const Rpf& parent, int idx) {
+    static rk::Rpf OpenChildSafe(const rk::Rpf& parent, int idx) {
         try { return parent.open_child(idx); }
         catch (const std::exception&) {
             const auto& e = parent.entries().at(static_cast<size_t>(idx));
-            Bytes b = (e.compressed() || e.encrypted) ? parent.extract(idx) : parent.extract_raw(idx);
+            rk::Bytes b = (e.compressed() || e.encrypted) ? parent.extract(idx) : parent.extract_raw(idx);
             if (b.size() >= 16) {
                 uint32_t m = 0, enc = 0;
                 std::memcpy(&m, b.data(), 4); std::memcpy(&enc, b.data() + 12, 4);
                 if (m == 0x52504637u && enc == 0x0FFFFFF9u) {
                     uint32_t open_m = 0x4E45504Fu;
                     std::memcpy(b.data() + 12, &open_m, 4);
-                    return Rpf::open_memory(std::move(b), e.name);
+                    return rk::Rpf::open_memory(std::move(b), e.name);
                 }
             }
             throw;
         }
     }
 
-    static RpfBuilder* ResolveNested(RpfBuilder& root, std::string& rem) {
-        RpfBuilder* cur = &root;
+    static rk::RpfBuilder* ResolveNested(rk::RpfBuilder& root, std::string& rem) {
+        rk::RpfBuilder* cur = &root;
         for (;;) {
             auto pos = ToLower(rem).find(".rpf/");
             if (pos == std::string::npos) break;
             std::string np = rem.substr(0, pos + 4);
             cur = cur->nested(np);
-            if (!cur) throw Error("Nested archive missing: " + np);
+            if (!cur) throw rk::Error("Nested archive missing: " + np);
             rem = rem.substr(pos + 5);
         }
         return cur;
@@ -398,9 +424,9 @@ private:
         return it != targets.end() && it->compare(0, p.size(), p) == 0;
     }
 
-    RpfBuilder BuildCleanRpf(const Rpf& arc, const std::string& pref, const std::set<std::string>& hi_rm,
-                             const std::set<std::string>& patches, unsigned depth = 0) const {
-        RpfBuilder b;
+    rk::RpfBuilder BuildCleanRpf(const rk::Rpf& arc, const std::string& pref, const std::set<std::string>& hi_rm,
+                                 const std::set<std::string>& patches, unsigned depth = 0) const {
+        rk::RpfBuilder b;
         const auto& ents = arc.entries();
         for (size_t i = 1; i < ents.size(); ++i) {
             const auto& e = ents[i];
@@ -418,12 +444,13 @@ private:
         return b;
     }
 
-    struct RpfPatch { std::string path; Bytes data; bool is_ytd; size_t tex_cnt; };
+    struct RpfPatch { std::string path; rk::Bytes data; bool is_ytd; size_t tex_cnt; };
 
-    void ProcessRpfLevel(const Rpf& arc, const std::string& pref, const OptimizeConfig& cfg,
+    void ProcessRpfLevel(const rk::Rpf& arc, const std::string& pref, const OptimizeConfig& cfg,
                          std::vector<RpfPatch>& patches, std::set<std::string>& patch_paths,
                          std::set<std::string>& hi_rm, uint64_t& total_saved, unsigned& total_tex,
-                         unsigned& total_fast, unsigned& total_lods, unsigned& errs,
+                         unsigned& total_fast, unsigned& total_tex_skip, unsigned& total_lods,
+                         unsigned& hi_ytd, unsigned& hi_ydr, unsigned& hi_yft, unsigned& errs,
                          size_t& est_done, size_t& est_total, bool single_target, unsigned depth = 0) const {
         if (depth > 32) return;
         const auto& ents = arc.entries();
@@ -442,15 +469,24 @@ private:
                 Log(std::string(T(cfg.lang, "[NESTED] Scanning ", "[ВЛОЖЕННЫЙ] Скан ", "[ВКЛАДЕНИЙ] Скан ", "[ARCHIV] Scanne ")) + full + "...\r\n");
                 ProcessRpfLevel(OpenChildSafe(arc, static_cast<int>(i)), full + "/", cfg,
                                 patches, patch_paths, hi_rm, total_saved, total_tex, total_fast,
-                                total_lods, errs, est_done, est_total, single_target, depth + 1);
+                                total_tex_skip, total_lods, hi_ytd, hi_ydr, hi_yft, errs,
+                                est_done, est_total, single_target, depth + 1);
                 continue;
             }
             if (!e.is_resource()) continue;
 
-            if ((cfg.clean_hi_ytd && IsPlusHiYtd(e.name)) ||
-                (cfg.clean_hi_ydr && IsHiYdr(e.name)) ||
-                (cfg.clean_hi_yft && IsHiYft(e.name))) {
-                hi_rm.insert(ToLower(full));
+            if (cfg.clean_hi_ytd && IsPlusHiYtd(e.name)) {
+                hi_rm.insert(ToLower(full)); ++hi_ytd;
+                Log(std::string(T(cfg.lang, "[HI REMOVE] ", "[HI УДАЛЕНИЕ] ", "[HI ВИДАЛЕННЯ] ", "[HI ENTFERNEN] ")) + full + "\r\n");
+                continue;
+            }
+            if (cfg.clean_hi_ydr && IsHiYdr(e.name)) {
+                hi_rm.insert(ToLower(full)); ++hi_ydr;
+                Log(std::string(T(cfg.lang, "[HI REMOVE] ", "[HI УДАЛЕНИЕ] ", "[HI ВИДАЛЕННЯ] ", "[HI ENTFERNEN] ")) + full + "\r\n");
+                continue;
+            }
+            if (cfg.clean_hi_yft && IsHiYft(e.name)) {
+                hi_rm.insert(ToLower(full)); ++hi_yft;
                 Log(std::string(T(cfg.lang, "[HI REMOVE] ", "[HI УДАЛЕНИЕ] ", "[HI ВИДАЛЕННЯ] ", "[HI ENTFERNEN] ")) + full + "\r\n");
                 continue;
             }
@@ -459,13 +495,15 @@ private:
             if (cfg.opt_ytd && EndsWith(l, ".ytd")) {
                 if ((cfg.skip_hi_ytd || cfg.clean_hi_ytd) && IsPlusHiYtd(e.name)) continue;
                 try {
-                    Bytes raw = arc.extract(static_cast<int>(i));
-                    auto hdr = rsc::Resource::load(raw);
-                    auto dict = read_ytd(raw);
-                    uint64_t sv = 0; unsigned rs = 0, fs_c = 0;
-                    if (OptimizeDict(dict, cfg, sv, rs, fs_c)) {
+                    rk::Bytes raw = arc.extract(static_cast<int>(i));
+                    auto hdr = rk::rsc::Resource::load(raw);
+                    auto dict = rk::read_ytd(raw);
+                    uint64_t sv = 0; unsigned rs = 0, fs_c = 0, sk_t = 0;
+                    bool chg = OptimizeDict(dict, cfg, sv, rs, fs_c, sk_t);
+                    total_tex_skip += sk_t;
+                    if (chg) {
                         total_saved += sv; total_tex += rs; total_fast += fs_c;
-                        patches.push_back({full, write_ytd(dict, rsc::game_of("ytd", hdr.version)), true, dict.textures.size()});
+                        patches.push_back({full, rk::write_ytd(dict, rk::rsc::game_of("ytd", hdr.version)), true, dict.textures.size()});
                         patch_paths.insert(ToLower(full));
                         Log("[YTD] " + full + " | " + std::to_string(rs) +
                             T(cfg.lang, " tex, saved ", " текс., сжато ", " текс., зекономлено ", " Tex., gespart ") + FormatMiB(sv) + "\r\n");
@@ -474,24 +512,26 @@ private:
                 catch (const std::exception& ex) { ++errs; Log("[YTD WARN] " + full + ": " + ex.what() + "\r\n"); }
             } else if ((cfg.opt_ydr_tex || cfg.replace_lod) && EndsWith(l, ".ydr")) {
                 try {
-                    Bytes raw = arc.extract(static_cast<int>(i));
-                    auto hdr = rsc::Resource::load(raw);
-                    auto drw = read_ydr(raw);
+                    rk::Bytes raw = arc.extract(static_cast<int>(i));
+                    auto hdr = rk::rsc::Resource::load(raw);
+                    auto drw = rk::read_ydr(raw);
                     bool chg = false;
-                    uint64_t sv = 0; unsigned rs = 0, fs_c = 0;
+                    uint64_t sv = 0; unsigned rs = 0, fs_c = 0, sk_t = 0;
                     if (cfg.opt_ydr_tex && drw.shader_group && drw.shader_group->textures) {
-                        if (OptimizeDict(*drw.shader_group->textures, cfg, sv, rs, fs_c)) {
+                        bool d_chg = OptimizeDict(*drw.shader_group->textures, cfg, sv, rs, fs_c, sk_t);
+                        total_tex_skip += sk_t;
+                        if (d_chg) {
                             total_saved += sv; total_tex += rs; total_fast += fs_c; chg = true;
                         }
                     }
                     bool lod_chg = false;
-                    if (cfg.replace_lod && !drw.models(Lod::High).empty() && !drw.models(Lod::Medium).empty()) {
-                        drw.models(Lod::High) = drw.models(Lod::Medium);
+                    if (cfg.replace_lod && !drw.models(rk::Lod::High).empty() && !drw.models(rk::Lod::Medium).empty()) {
+                        drw.models(rk::Lod::High) = drw.models(rk::Lod::Medium);
                         drw.compute_bounds();
                         ++total_lods; lod_chg = true; chg = true;
                     }
                     if (chg) {
-                        patches.push_back({full, write_ydr(drw, rsc::game_of("ydr", hdr.version)), false, 0});
+                        patches.push_back({full, rk::write_ydr(drw, rk::rsc::game_of("ydr", hdr.version)), false, 0});
                         patch_paths.insert(ToLower(full));
                         Log("[YDR] " + full + (lod_chg ? " | High->Med LOD" : "") + (sv ? (" | -" + FormatMiB(sv)) : "") + "\r\n");
                     }
@@ -501,7 +541,7 @@ private:
         }
     }
 
-    void VerifyRpfLevel(const Rpf& arc, const std::string& pref,
+    void VerifyRpfLevel(const rk::Rpf& arc, const std::string& pref,
                         const std::map<std::string, const RpfPatch*>& patch_map,
                         const std::set<std::string>& hi_rm, size_t& verified_cnt, unsigned depth = 0) const {
         if (depth > 32) return;
@@ -521,13 +561,13 @@ private:
                 if (need) VerifyRpfLevel(OpenChildSafe(arc, static_cast<int>(i)), full + "/", patch_map, hi_rm, verified_cnt, depth + 1);
                 continue;
             }
-            if (e.is_resource() && hi_rm.count(low)) throw Error("HI verify failed: still present " + full);
+            if (e.is_resource() && hi_rm.count(low)) throw rk::Error("HI verify failed: still present " + full);
             auto it = patch_map.find(low);
             if (it != patch_map.end()) {
-                Bytes ex = arc.extract(static_cast<int>(i));
+                rk::Bytes ex = arc.extract(static_cast<int>(i));
                 if (it->second->is_ytd) {
-                    if (read_ytd(ex).textures.size() != it->second->tex_cnt) throw Error("YTD verify mismatch: " + full);
-                } else (void)read_ydr(ex);
+                    if (rk::read_ytd(ex).textures.size() != it->second->tex_cnt) throw rk::Error("YTD verify mismatch: " + full);
+                } else (void)rk::read_ydr(ex);
                 ++verified_cnt;
             }
         }
@@ -535,6 +575,7 @@ private:
 };
 
 inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, const fs::path& out_dir, const OptimizeConfig& cfg) {
+    auto t_start = std::chrono::steady_clock::now();
     struct Target { fs::path in_file, rel_path; };
     std::vector<Target> targets;
     for (const auto& p : raw_inputs) {
@@ -543,7 +584,7 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
             if (!out_dir.empty() && !cfg.in_place && IsSameOrInside(out_dir, p) &&
                 ToLower(fs::absolute(out_dir).lexically_normal().generic_string()) !=
                 ToLower(fs::absolute(p).lexically_normal().generic_string()))
-                throw Error(T(cfg.lang, "Output folder cannot be inside input folder",
+                throw rk::Error(T(cfg.lang, "Output folder cannot be inside input folder",
                     "Папка вывода не может быть внутри входной", "Тека виводу не може бути всередині вхідної",
                     "Zielordner darf nicht im Quellordner liegen"));
             std::error_code ec;
@@ -578,7 +619,11 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
 
     std::set<std::string> reserved;
     uint64_t total_saved = 0, arch_before = 0, arch_after = 0;
-    unsigned total_tex = 0, total_fast = 0, total_lods = 0, total_hi = 0, written = 0, errs = 0;
+    uint64_t files_before = 0, files_after = 0;
+    unsigned total_tex = 0, total_fast = 0, total_tex_skip = 0, total_lods = 0;
+    unsigned hi_ytd = 0, hi_ydr = 0, hi_yft = 0;
+    unsigned written = 0, unchanged = 0, skipped_files = 0, errs = 0;
+    unsigned cnt_rpf = 0, cnt_ytd = 0, cnt_ydr = 0, total_patches = 0;
     size_t done = 0;
     bool single_target = (targets.size() == 1);
 
@@ -586,6 +631,7 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
         CheckStop();
         const auto& file = t.in_file;
         if (IsSkipped(file.string(), cfg.skip_patterns)) {
+            ++skipped_files;
             Log(std::string(T(cfg.lang, "[SKIP] ", "[ПРОПУСК] ", "[ПРОПУСК] ", "[ÜBERSPRUNGEN] ")) + file.filename().string() + "\r\n");
             if (prog_) prog_(++done, targets.size());
             continue;
@@ -593,76 +639,96 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
         auto ext = ToLower(file.extension().string());
         fs::path desired = (cfg.in_place && out_dir.empty()) ? file : (out_dir.empty() ? file : out_dir / t.rel_path);
         fs::path dest = cfg.dry_run ? desired : UniqueOutPath(desired, reserved, cfg.in_place && out_dir.empty());
-        fs::path tmp = dest.string() + ".gta5opt.tmp";
+        fs::path tmp = dest.string() + ".gtavcomp.tmp";
 
         try {
             if (ext == ".ytd") {
-                if ((cfg.clean_hi_ytd || cfg.skip_hi_ytd) && IsPlusHiYtd(file.filename().string())) {
-                    if (cfg.clean_hi_ytd) ++total_hi;
-                    Log(std::string(cfg.clean_hi_ytd ? "[HI OMIT] " : "[PROTECT] ") + file.filename().string() + "\r\n");
+                ++cnt_ytd;
+                if (cfg.clean_hi_ytd && IsPlusHiYtd(file.filename().string())) {
+                    ++hi_ytd;
+                    Log("[HI OMIT] " + file.filename().string() + "\r\n");
+                } else if (cfg.skip_hi_ytd && IsPlusHiYtd(file.filename().string())) {
+                    ++unchanged;
+                    Log("[PROTECT] " + file.filename().string() + "\r\n");
                 } else if (cfg.opt_ytd) {
-                    Bytes raw = rsc::read_file(file.string());
-                    auto hdr = rsc::Resource::load(raw);
-                    auto dict = read_ytd(raw);
-                    uint64_t sv = 0; unsigned rs = 0, fs_c = 0;
-                    if (OptimizeDict(dict, cfg, sv, rs, fs_c)) {
-                        total_saved += sv; total_tex += rs; total_fast += fs_c;
+                    uint64_t src_sz = fs::file_size(file);
+                    rk::Bytes raw = rk::rsc::read_file(file.string());
+                    auto hdr = rk::rsc::Resource::load(raw);
+                    auto dict = rk::read_ytd(raw);
+                    uint64_t sv = 0; unsigned rs = 0, fs_c = 0, sk_t = 0;
+                    bool chg = OptimizeDict(dict, cfg, sv, rs, fs_c, sk_t);
+                    total_tex_skip += sk_t;
+                    if (chg) {
+                        total_saved += sv; total_tex += rs; total_fast += fs_c; ++total_patches;
                         if (!cfg.dry_run) {
                             if (!dest.parent_path().empty()) fs::create_directories(dest.parent_path());
-                            rsc::write_file(tmp.string(), write_ytd(dict, rsc::game_of("ytd", hdr.version)));
-                            if (read_ytd(rsc::read_file(tmp.string())).textures.size() != dict.textures.size()) throw Error("YTD verify failed");
-                            if (!SafeAtomicRename(tmp, dest)) throw Error("Rename failed: " + dest.string());
+                            rk::rsc::write_file(tmp.string(), rk::write_ytd(dict, rk::rsc::game_of("ytd", hdr.version)));
+                            if (rk::read_ytd(rk::rsc::read_file(tmp.string())).textures.size() != dict.textures.size())
+                                throw rk::Error("YTD verify failed");
+                            if (!SafeAtomicRename(tmp, dest)) throw rk::Error("Rename failed: " + dest.string());
+                            uint64_t out_sz = fs::file_size(dest);
+                            files_before += src_sz; files_after += out_sz;
                             ++written;
                         }
                         Log("[YTD] " + file.filename().string() + " | " + std::to_string(rs) + " tex | -" + FormatMiB(sv) + "\r\n");
-                    }
-                }
+                    } else ++unchanged;
+                } else ++unchanged;
             } else if (ext == ".ydr") {
+                ++cnt_ydr;
                 if (cfg.clean_hi_ydr && IsHiYdr(file.filename().string())) {
-                    ++total_hi; Log("[HI OMIT] " + file.filename().string() + "\r\n");
+                    ++hi_ydr; Log("[HI OMIT] " + file.filename().string() + "\r\n");
                 } else if (cfg.opt_ydr_tex || cfg.replace_lod) {
-                    Bytes raw = rsc::read_file(file.string());
-                    auto hdr = rsc::Resource::load(raw);
-                    auto drw = read_ydr(raw);
+                    uint64_t src_sz = fs::file_size(file);
+                    rk::Bytes raw = rk::rsc::read_file(file.string());
+                    auto hdr = rk::rsc::Resource::load(raw);
+                    auto drw = rk::read_ydr(raw);
                     bool chg = false;
                     if (cfg.opt_ydr_tex && drw.shader_group && drw.shader_group->textures) {
-                        uint64_t sv = 0; unsigned rs = 0, fs_c = 0;
-                        if (OptimizeDict(*drw.shader_group->textures, cfg, sv, rs, fs_c)) {
+                        uint64_t sv = 0; unsigned rs = 0, fs_c = 0, sk_t = 0;
+                        bool d_chg = OptimizeDict(*drw.shader_group->textures, cfg, sv, rs, fs_c, sk_t);
+                        total_tex_skip += sk_t;
+                        if (d_chg) {
                             total_saved += sv; total_tex += rs; total_fast += fs_c; chg = true;
                         }
                     }
-                    if (cfg.replace_lod && !drw.models(Lod::High).empty() && !drw.models(Lod::Medium).empty()) {
-                        drw.models(Lod::High) = drw.models(Lod::Medium);
+                    if (cfg.replace_lod && !drw.models(rk::Lod::High).empty() && !drw.models(rk::Lod::Medium).empty()) {
+                        drw.models(rk::Lod::High) = drw.models(rk::Lod::Medium);
                         drw.compute_bounds();
                         ++total_lods; chg = true;
                     }
                     if (chg) {
+                        ++total_patches;
                         if (!cfg.dry_run) {
                             if (!dest.parent_path().empty()) fs::create_directories(dest.parent_path());
-                            rsc::write_file(tmp.string(), write_ydr(drw, rsc::game_of("ydr", hdr.version)));
-                            (void)read_ydr(rsc::read_file(tmp.string()));
-                            if (!SafeAtomicRename(tmp, dest)) throw Error("Rename failed: " + dest.string());
+                            rk::rsc::write_file(tmp.string(), rk::write_ydr(drw, rk::rsc::game_of("ydr", hdr.version)));
+                            (void)rk::read_ydr(rk::rsc::read_file(tmp.string()));
+                            if (!SafeAtomicRename(tmp, dest)) throw rk::Error("Rename failed: " + dest.string());
+                            uint64_t out_sz = fs::file_size(dest);
+                            files_before += src_sz; files_after += out_sz;
                             ++written;
                         }
                         Log("[YDR] " + file.filename().string() + " | OK\r\n");
-                    }
-                }
+                    } else ++unchanged;
+                } else ++unchanged;
             } else if (ext == ".rpf") {
+                ++cnt_rpf;
                 Log(std::string(T(cfg.lang, "[RPF] Opening ", "[RPF] Открытие ", "[RPF] Відкриття ", "[RPF] Öffne ")) + file.filename().string() + "...\r\n");
                 uint64_t src_sz = fs::file_size(file);
-                RpfEncryption src_enc = RpfEncryption::Open;
+                rk::RpfEncryption src_enc = rk::RpfEncryption::Open;
                 std::vector<RpfPatch> patches;
                 std::set<std::string> hi_rm, patch_paths;
                 size_t est_done = 0, est_total = 0;
 
                 {
-                    Rpf src = Rpf::open(file.string());
+                    rk::Rpf src = rk::Rpf::open(file.string());
                     src_enc = src.encryption();
                     ProcessRpfLevel(src, "", cfg, patches, patch_paths, hi_rm, total_saved,
-                                    total_tex, total_fast, total_lods, errs, est_done, est_total, single_target);
+                                    total_tex, total_fast, total_tex_skip, total_lods,
+                                    hi_ytd, hi_ydr, hi_yft, errs, est_done, est_total, single_target);
 
-                    total_hi += static_cast<unsigned>(hi_rm.size());
+                    total_patches += static_cast<unsigned>(patches.size());
                     if (patches.empty() && hi_rm.empty()) {
+                        ++unchanged;
                         Log(std::string(T(cfg.lang, "[KEEP] ", "[БЕЗ ИЗМЕНЕНИЙ] ", "[БЕЗ ЗМІН] ", "[UNVERÄNDERT] ")) + file.filename().string() + "\r\n");
                     } else if (cfg.dry_run) {
                         Log("[DRY-RUN] " + file.filename().string() + " | patches=" + std::to_string(patches.size()) +
@@ -671,13 +737,13 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
                         Log(std::string(T(cfg.lang, "[REBUILD] Packing archive (", "[ПЕРЕСБОРКА] Запись архива (",
                             "[ПЕРЕЗБИРАННЯ] Запис архіву (", "[NEUBAU] Packe Archiv (")) +
                             std::to_string(patches.size()) + " patches, " + std::to_string(hi_rm.size()) + " HI)...\r\n");
-                        RpfBuilder bld = BuildCleanRpf(src, "", hi_rm, patch_paths);
+                        rk::RpfBuilder bld = BuildCleanRpf(src, "", hi_rm, patch_paths);
                         for (auto& pt : patches) {
                             std::string rem = pt.path;
                             ResolveNested(bld, rem)->add_file(rem, std::move(pt.data));
                         }
                         if (!dest.parent_path().empty()) fs::create_directories(dest.parent_path());
-                        RpfWriteOptions wo; wo.encryption = src_enc; wo.name = dest.filename().string();
+                        rk::RpfWriteOptions wo; wo.encryption = src_enc; wo.name = dest.filename().string();
                         CheckStop();
                         bld.save(tmp.string(), wo);
                     }
@@ -689,18 +755,19 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
                         "[ПЕРЕВІРКА] Перевірка цілісності архіву...\r\n",
                         "[PRÜFUNG] Prüfe Archiv-Integrität...\r\n"));
                     {
-                        Rpf ver = OpenTempRpfForVerify(tmp, dest.filename().string(), src_enc);
-                        if (ver.encryption() != src_enc) throw Error("Encryption mismatch after rebuild");
+                        rk::Rpf ver = OpenTempRpfForVerify(tmp, dest.filename().string(), src_enc);
+                        if (ver.encryption() != src_enc) throw rk::Error("Encryption mismatch after rebuild");
                         std::map<std::string, const RpfPatch*> pmap;
                         for (const auto& pt : patches) pmap[ToLower(pt.path)] = &pt;
                         size_t vcnt = 0;
                         VerifyRpfLevel(ver, "", pmap, hi_rm, vcnt);
-                        if (vcnt != patches.size()) throw Error("Not all patched entries verified");
+                        if (vcnt != patches.size()) throw rk::Error("Not all patched entries verified");
                     }
                     CheckStop();
-                    if (!SafeAtomicRename(tmp, dest)) throw Error("File locked: " + dest.string());
+                    if (!SafeAtomicRename(tmp, dest)) throw rk::Error("File locked: " + dest.string());
                     uint64_t out_sz = fs::file_size(dest);
                     arch_before += src_sz; arch_after += out_sz;
+                    files_before += src_sz; files_after += out_sz;
                     ++written;
                     Log(std::string(T(cfg.lang, "[DONE] Saved ", "[ГОТОВО] Сохранён ", "[ГОТОВО] Збережено ", "[FERTIG] Gespeichert ")) +
                         t.rel_path.string() + " (" + FormatMiB(src_sz) + " -> " + FormatMiB(out_sz) + ")\r\n");
@@ -715,32 +782,86 @@ inline int OptimizerEngine::RunUnified(const std::vector<fs::path>& raw_inputs, 
         if (prog_) prog_(++done, targets.size());
     }
 
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t_start).count();
+    double sec = static_cast<double>(ms) / 1000.0;
+    double tex_rate = (sec > 0.05) ? (static_cast<double>(total_tex) / sec) : 0.0;
+    double pct = (files_before > 0 && files_before >= files_after)
+        ? (100.0 * static_cast<double>(files_before - files_after) / static_cast<double>(files_before)) : 0.0;
+    char rate_buf[64], pct_buf[64];
+    std::snprintf(rate_buf, sizeof(rate_buf), "%.1f tex/s", tex_rate);
+    std::snprintf(pct_buf, sizeof(pct_buf), "%.1f%%", pct);
+
+    unsigned total_hi = hi_ytd + hi_ydr + hi_yft;
+    std::string elapsed = FormatDuration(ms);
     std::string arch_line = (arch_before > 0)
-        ? (FormatMiB(arch_before) + " -> " + FormatMiB(arch_after)) : "-";
+        ? (FormatMiB(arch_before) + " -> " + FormatMiB(arch_after) + " (-" + FormatMiB(arch_before - arch_after) + ")") : "-";
+    std::string disk_line = (files_before > 0)
+        ? (FormatMiB(files_before) + " -> " + FormatMiB(files_after) + " (-" + FormatMiB(files_before - files_after) + ", -" + pct_buf + ")") : "-";
+
     if (cfg.lang == 1) {
-        Log("\r\n=== ИТОГОВЫЙ ОТЧЁТ ===\r\n"
-            "Записано файлов: " + std::to_string(written) + " | Ошибок/Предупр.: " + std::to_string(errs) + "\r\n"
-            "Сжато текстур: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) + ")\r\n"
-            "Замен High->Medium LOD: " + std::to_string(total_lods) + " | Удалено HI: " + std::to_string(total_hi) + "\r\n"
-            "Сэкономлено на текстурах: " + FormatMiB(total_saved) + " | Размер RPF: " + arch_line + "\r\n");
+        Log("\r\n================ ИТОГОВЫЙ ОТЧЁТ ================\r\n"
+            "Время: " + elapsed + (cfg.dry_run ? " [DRY-RUN]\r\n" : "\r\n") +
+            "Файлов: " + std::to_string(targets.size()) + " (RPF: " + std::to_string(cnt_rpf) +
+                ", YTD: " + std::to_string(cnt_ytd) + ", YDR: " + std::to_string(cnt_ydr) + ")\r\n"
+            "Записано: " + std::to_string(written) + " | Без изм.: " + std::to_string(unchanged) +
+                " | Пропущено: " + std::to_string(skipped_files) + " | Ошибок: " + std::to_string(errs) + "\r\n"
+            "Патчей ресурсов: " + std::to_string(total_patches) + " | High->Med LOD: " + std::to_string(total_lods) + "\r\n"
+            "Текстур сжато: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) +
+                ", Проп.: " + std::to_string(total_tex_skip) + ", " + rate_buf + ")\r\n"
+            "Удалено HI: " + std::to_string(total_hi) + " (+hi YTD: " + std::to_string(hi_ytd) +
+                ", _hi YDR: " + std::to_string(hi_ydr) + ", _hi YFT: " + std::to_string(hi_yft) + ")\r\n"
+            "Сэкономлено на текстурах: " + FormatMiB(total_saved) + "\r\n"
+            "RPF архивы: " + arch_line + "\r\n"
+            "Итого на диске: " + disk_line + "\r\n"
+            "================================================\r\n");
     } else if (cfg.lang == 2) {
-        Log("\r\n=== ПІДСУМКОВИЙ ЗВІТ ===\r\n"
-            "Записано файлів: " + std::to_string(written) + " | Помилок: " + std::to_string(errs) + "\r\n"
-            "Стиснуто текстур: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) + ")\r\n"
-            "Замін High->Medium LOD: " + std::to_string(total_lods) + " | Видалено HI: " + std::to_string(total_hi) + "\r\n"
-            "Зекономлено на текстурах: " + FormatMiB(total_saved) + " | Розмір RPF: " + arch_line + "\r\n");
+        Log("\r\n================ ПІДСУМКОВИЙ ЗВІТ ===============\r\n"
+            "Час: " + elapsed + (cfg.dry_run ? " [DRY-RUN]\r\n" : "\r\n") +
+            "Файлів: " + std::to_string(targets.size()) + " (RPF: " + std::to_string(cnt_rpf) +
+                ", YTD: " + std::to_string(cnt_ytd) + ", YDR: " + std::to_string(cnt_ydr) + ")\r\n"
+            "Записано: " + std::to_string(written) + " | Без змін: " + std::to_string(unchanged) +
+                " | Пропущено: " + std::to_string(skipped_files) + " | Помилок: " + std::to_string(errs) + "\r\n"
+            "Патчів ресурсів: " + std::to_string(total_patches) + " | High->Med LOD: " + std::to_string(total_lods) + "\r\n"
+            "Текстур стиснуто: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) +
+                ", Проп.: " + std::to_string(total_tex_skip) + ", " + rate_buf + ")\r\n"
+            "Видалено HI: " + std::to_string(total_hi) + " (+hi YTD: " + std::to_string(hi_ytd) +
+                ", _hi YDR: " + std::to_string(hi_ydr) + ", _hi YFT: " + std::to_string(hi_yft) + ")\r\n"
+            "Зекономлено на текстурах: " + FormatMiB(total_saved) + "\r\n"
+            "RPF архіви: " + arch_line + "\r\n"
+            "Разом на диску: " + disk_line + "\r\n"
+            "================================================\r\n");
     } else if (cfg.lang == 3) {
-        Log("\r\n=== ZUSAMMENFASSUNG ===\r\n"
-            "Geschriebene Dateien: " + std::to_string(written) + " | Fehler/Warnungen: " + std::to_string(errs) + "\r\n"
-            "Verkleinerte Texturen: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) + ")\r\n"
-            "High->Medium LODs: " + std::to_string(total_lods) + " | Entfernte HI-Dateien: " + std::to_string(total_hi) + "\r\n"
-            "Gesparte Texturdaten: " + FormatMiB(total_saved) + " | RPF-Größe: " + arch_line + "\r\n");
+        Log("\r\n================ ZUSAMMENFASSUNG ===============\r\n"
+            "Dauer: " + elapsed + (cfg.dry_run ? " [DRY-RUN]\r\n" : "\r\n") +
+            "Dateien: " + std::to_string(targets.size()) + " (RPF: " + std::to_string(cnt_rpf) +
+                ", YTD: " + std::to_string(cnt_ytd) + ", YDR: " + std::to_string(cnt_ydr) + ")\r\n"
+            "Geschrieben: " + std::to_string(written) + " | Unverändert: " + std::to_string(unchanged) +
+                " | Überspr.: " + std::to_string(skipped_files) + " | Fehler: " + std::to_string(errs) + "\r\n"
+            "Asset-Patches: " + std::to_string(total_patches) + " | High->Med LOD: " + std::to_string(total_lods) + "\r\n"
+            "Texturen verkleinert: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) +
+                ", Überspr.: " + std::to_string(total_tex_skip) + ", " + rate_buf + ")\r\n"
+            "HI entfernt: " + std::to_string(total_hi) + " (+hi YTD: " + std::to_string(hi_ytd) +
+                ", _hi YDR: " + std::to_string(hi_ydr) + ", _hi YFT: " + std::to_string(hi_yft) + ")\r\n"
+            "Gesparte Texturdaten: " + FormatMiB(total_saved) + "\r\n"
+            "RPF-Archive: " + arch_line + "\r\n"
+            "Gesamt auf Datenträger: " + disk_line + "\r\n"
+            "================================================\r\n");
     } else {
-        Log("\r\n=== SUMMARY ===\r\n"
-            "Files written: " + std::to_string(written) + " | Errors/Warns: " + std::to_string(errs) + "\r\n"
-            "Textures resized: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) + ")\r\n"
-            "High->Medium LODs: " + std::to_string(total_lods) + " | HI removed: " + std::to_string(total_hi) + "\r\n"
-            "Texture payload saved: " + FormatMiB(total_saved) + " | RPF size: " + arch_line + "\r\n");
+        Log("\r\n=================== SUMMARY ====================\r\n"
+            "Elapsed time: " + elapsed + (cfg.dry_run ? " [DRY-RUN]\r\n" : "\r\n") +
+            "Targets: " + std::to_string(targets.size()) + " (RPF: " + std::to_string(cnt_rpf) +
+                ", YTD: " + std::to_string(cnt_ytd) + ", YDR: " + std::to_string(cnt_ydr) + ")\r\n"
+            "Written: " + std::to_string(written) + " | Unchanged: " + std::to_string(unchanged) +
+                " | Skipped: " + std::to_string(skipped_files) + " | Errors/Warns: " + std::to_string(errs) + "\r\n"
+            "Asset patches: " + std::to_string(total_patches) + " | High->Med LOD: " + std::to_string(total_lods) + "\r\n"
+            "Textures resized: " + std::to_string(total_tex) + " (Fast Mip: " + std::to_string(total_fast) +
+                ", Untouched: " + std::to_string(total_tex_skip) + ", " + rate_buf + ")\r\n"
+            "HI removed: " + std::to_string(total_hi) + " (+hi YTD: " + std::to_string(hi_ytd) +
+                ", _hi YDR: " + std::to_string(hi_ydr) + ", _hi YFT: " + std::to_string(hi_yft) + ")\r\n"
+            "Texture payload saved: " + FormatMiB(total_saved) + "\r\n"
+            "RPF archives: " + arch_line + "\r\n"
+            "Total disk delta: " + disk_line + "\r\n"
+            "================================================\r\n");
     }
     return errs == 0 ? 0 : 2;
 }
@@ -765,13 +886,13 @@ inline std::vector<BloatItem> OptimizerEngine::AnalyzeBloat(const std::vector<fs
     std::atomic<uint64_t> cnt_4k{0}, cnt_2k{0}, cnt_hi{0};
     size_t done = 0;
 
-    auto rec_tex = [&](const Texture& t, const std::string& owner, const std::string& disk) {
+    auto rec_tex = [&](const rk::Texture& t, const std::string& owner, const std::string& disk) {
         uint32_t md = std::max(t.width, t.height);
         if (md >= 4096u) ++cnt_4k; else if (md >= 2048u) ++cnt_2k;
         if (md >= 1024u || t.data.size() >= 1024ull * 1024ull) {
             std::lock_guard<std::mutex> lk(mtx);
             items.push_back({"Texture", FormatMiB(t.data.size()),
-                std::to_string(t.width) + "x" + std::to_string(t.height) + " " + texture_format_name(t.format),
+                std::to_string(t.width) + "x" + std::to_string(t.height) + " " + rk::texture_format_name(t.format),
                 owner + " -> " + t.name, disk, t.data.size()});
         }
     };
@@ -785,10 +906,10 @@ inline std::vector<BloatItem> OptimizerEngine::AnalyzeBloat(const std::vector<fs
             if (ext == ".rpf") {
                 Log(std::string(T(lang, "[ANALYZE] ", "[АНАЛИЗ] ", "[АНАЛІЗ] ", "[ANALYSE] ")) + f.filename().string() + "...\r\n");
                 { std::lock_guard<std::mutex> lk(mtx); items.push_back({"RPF", FormatMiB(fsz), "RPF", f.string(), f.string(), fsz}); }
-                Rpf arc = Rpf::open(f.string());
-                struct YtdJob { std::string path; Bytes raw; uint64_t sz; };
+                rk::Rpf arc = rk::Rpf::open(f.string());
+                struct YtdJob { std::string path; rk::Bytes raw; uint64_t sz; };
                 std::vector<YtdJob> ytd_jobs;
-                std::function<void(const Rpf&, const std::string&, unsigned)> scan = [&](const Rpf& a, const std::string& pref, unsigned d) {
+                std::function<void(const rk::Rpf&, const std::string&, unsigned)> scan = [&](const rk::Rpf& a, const std::string& pref, unsigned d) {
                     if (d > 32) return;
                     for (size_t i = 0; i < a.entries().size(); ++i) {
                         CheckStop();
@@ -820,7 +941,7 @@ inline std::vector<BloatItem> OptimizerEngine::AnalyzeBloat(const std::vector<fs
                         size_t j = next_j.fetch_add(1, std::memory_order_relaxed);
                         if (j >= ytd_jobs.size()) break;
                         try {
-                            auto dict = read_ytd(ytd_jobs[j].raw);
+                            auto dict = rk::read_ytd(ytd_jobs[j].raw);
                             for (const auto& t : dict.textures) rec_tex(t, ytd_jobs[j].path, f.string());
                             if (ytd_jobs[j].sz >= 512ull * 1024ull) {
                                 std::lock_guard<std::mutex> lk(mtx);
@@ -841,7 +962,7 @@ inline std::vector<BloatItem> OptimizerEngine::AnalyzeBloat(const std::vector<fs
                 }
             } else if (ext == ".ytd") {
                 if (IsPlusHiYtd(f.filename().string())) ++cnt_hi;
-                auto dict = read_ytd(rsc::read_file(f.string()));
+                auto dict = rk::read_ytd(rk::rsc::read_file(f.string()));
                 for (const auto& t : dict.textures) rec_tex(t, f.string(), f.string());
                 items.push_back({"YTD", FormatMiB(fsz), std::to_string(dict.textures.size()) + " tex", f.string(), f.string(), fsz});
             } else if (ext == ".ydr" || ext == ".yft" || ext == ".ydd") {
@@ -862,34 +983,34 @@ inline std::vector<BloatItem> OptimizerEngine::AnalyzeBloat(const std::vector<fs
 }
 
 inline void OptimizerEngine::InspectYtd(const fs::path& file, int lang) {
-    auto dict = read_ytd(rsc::read_file(file.string()));
+    auto dict = rk::read_ytd(rk::rsc::read_file(file.string()));
     Log("=== YTD: " + file.filename().string() + " (" + std::to_string(dict.textures.size()) +
         T(lang, " textures) ===\r\n", " текстур) ===\r\n", " текстур) ===\r\n", " Texturen) ===\r\n"));
     for (const auto& t : dict.textures) {
         Log("  " + t.name + " | " + std::to_string(t.width) + "x" + std::to_string(t.height) + " | " +
-            texture_format_name(t.format) + " | mips=" + std::to_string(t.levels) + " | " + FormatMiB(t.data.size()) + "\r\n");
+            rk::texture_format_name(t.format) + " | mips=" + std::to_string(t.levels) + " | " + FormatMiB(t.data.size()) + "\r\n");
     }
 }
 
 inline void OptimizerEngine::ExportYtd(const fs::path& file, const fs::path& out_dir, int lang) {
     fs::create_directories(out_dir);
-    auto dict = read_ytd(rsc::read_file(file.string()));
+    auto dict = rk::read_ytd(rk::rsc::read_file(file.string()));
     std::set<std::string> used;
     for (size_t i = 0; i < dict.textures.size(); ++i) {
         CheckStop();
         const auto& t = dict.textures[i];
         std::string base = SanitizeName(t.name, i), uniq = base;
         for (unsigned k = 2; !used.insert(ToLower(uniq)).second; ++k) uniq = base + "_" + std::to_string(k);
-        rsc::write_file((out_dir / (uniq + ".dds")).string(), write_dds(t));
-        rsc::write_file((out_dir / (uniq + ".png")).string(), write_png(decode_texture(t, 0)));
+        rk::rsc::write_file((out_dir / (uniq + ".dds")).string(), rk::write_dds(t));
+        rk::rsc::write_file((out_dir / (uniq + ".png")).string(), rk::write_png(rk::decode_texture(t, 0)));
         Log(std::string(T(lang, "[EXPORT] ", "[ЭКСПОРТ] ", "[ЕКСПОРТ] ", "[EXPORT] ")) + uniq + " (" + std::to_string(t.width) + "x" + std::to_string(t.height) + ")\r\n");
         if (prog_) prog_(i + 1, dict.textures.size());
     }
 }
 
 inline void OptimizerEngine::ListRpf(const fs::path& file, int) {
-    Rpf arc = Rpf::open(file.string());
-    std::function<void(const Rpf&, const std::string&)> dump = [&](const Rpf& a, const std::string& pref) {
+    rk::Rpf arc = rk::Rpf::open(file.string());
+    std::function<void(const rk::Rpf&, const std::string&)> dump = [&](const rk::Rpf& a, const std::string& pref) {
         for (size_t i = 0; i < a.entries().size(); ++i) {
             CheckStop();
             const auto& e = a.entries()[i];
@@ -903,16 +1024,16 @@ inline void OptimizerEngine::ListRpf(const fs::path& file, int) {
 }
 
 inline void OptimizerEngine::ExtractAllRpf(const fs::path& file, const fs::path& out_dir, int lang) {
-    Rpf arc = Rpf::open(file.string());
-    std::function<void(const Rpf&, int, const fs::path&)> ex = [&](const Rpf& a, int dir, const fs::path& dst) {
+    rk::Rpf arc = rk::Rpf::open(file.string());
+    std::function<void(const rk::Rpf&, int, const fs::path&)> ex = [&](const rk::Rpf& a, int dir, const fs::path& dst) {
         fs::create_directories(dst);
         for (int c : a.children(dir)) {
             CheckStop();
             const auto& e = a.entries().at(static_cast<size_t>(c));
-            if (!IsSafeName(e.name)) throw Error("Unsafe entry name refused: " + e.name);
+            if (!IsSafeName(e.name)) throw rk::Error("Unsafe entry name refused: " + e.name);
             if (e.is_directory()) { ex(a, c, dst / e.name); continue; }
             if (e.is_archive()) { ex(OpenChildSafe(a, c), 0, dst / e.name); continue; }
-            rsc::write_file((dst / e.name).string(), a.extract(c));
+            rk::rsc::write_file((dst / e.name).string(), a.extract(c));
         }
     };
     ex(arc, 0, out_dir);

@@ -167,7 +167,7 @@ void UpdateNavLabels() {
 
 void SaveCfg() {
     if (!g.hwnd) return;
-    std::wstring ini = ExeDir() + L"\\GTA5OptimizerGui.ini";
+    std::wstring ini = ExeDir() + L"\\GTAVCompressorGui.ini";
     WritePrivateProfileStringW(L"State", L"Page", std::to_wstring(g.page).c_str(), ini.c_str());
     WritePrivateProfileStringW(L"State", L"Lang", std::to_wstring(static_cast<int>(g.lang)).c_str(), ini.c_str());
     WritePrivateProfileStringW(L"State", L"Theme", std::to_wstring(static_cast<int>(g.theme)).c_str(), ini.c_str());
@@ -181,12 +181,12 @@ void SaveCfg() {
         bool on = SendMessageW(GetDlgItem(g.hwnd, id), BM_GETCHECK, 0, 0) == BST_CHECKED;
         WritePrivateProfileStringW(L"Checks", std::to_wstring(id).c_str(), on ? L"1" : L"0", ini.c_str());
     }
-    std::ofstream sf(fs::path(ExeDir() + L"\\GTA5OptimizerSkipList.txt"), std::ios::binary);
+    std::ofstream sf(fs::path(ExeDir() + L"\\GTAVCompressorSkipList.txt"), std::ios::binary);
     sf << WToUtf8(GetTxt(GetDlgItem(g.hwnd, ID_SKIP_EDIT)));
 }
 
 void LoadCfg() {
-    std::wstring ini = ExeDir() + L"\\GTA5OptimizerGui.ini";
+    std::wstring ini = ExeDir() + L"\\GTAVCompressorGui.ini";
     wchar_t buf[32768]{};
     for (auto [k, id] : {std::pair{L"In", ID_IN_PATH}, {L"Out", ID_OUT_PATH}, {L"Thr", ID_THRESH},
                          {L"AnIn", ID_AN_IN}, {L"TlIn", ID_TL_IN}, {L"TlOut", ID_TL_OUT}}) {
@@ -206,7 +206,7 @@ void LoadCfg() {
     SendMessageW(g.langCb, CB_SETCURSEL, static_cast<int>(g.lang), 0);
     SendMessageW(g.themeCb, CB_SETCURSEL, static_cast<int>(g.theme), 0);
 
-    std::ifstream sf(fs::path(ExeDir() + L"\\GTA5OptimizerSkipList.txt"), std::ios::binary);
+    std::ifstream sf(fs::path(ExeDir() + L"\\GTAVCompressorSkipList.txt"), std::ios::binary);
     if (sf) {
         std::string txt((std::istreambuf_iterator<char>(sf)), {});
         SetWindowTextW(GetDlgItem(g.hwnd, ID_SKIP_EDIT), NormalizeCrLf(Utf8ToW(txt)).c_str());
@@ -289,6 +289,20 @@ HWND AddCtrl(int pg, const wchar_t* cls, const wchar_t* txt, DWORD st, int id, D
     return hw;
 }
 
+void FitCheck(int id, int x, int y, int maxW, int h) {
+    HWND hw = GetDlgItem(g.hwnd, id);
+    if (!hw) return;
+    auto t = GetTxt(hw);
+    HDC dc = GetDC(hw);
+    HGDIOBJ old = dc ? SelectObject(dc, g.font) : nullptr;
+    SIZE sz{};
+    if (dc && !t.empty()) GetTextExtentPoint32W(dc, t.c_str(), static_cast<int>(t.size()), &sz);
+    if (dc && old) SelectObject(dc, old);
+    if (dc) ReleaseDC(hw, dc);
+    int w = std::clamp(static_cast<int>(sz.cx) + 26, 40, std::max(40, maxW));
+    MoveWindow(hw, x, y, w, h, TRUE);
+}
+
 void Layout() {
     if (!g.hwnd) return;
     RECT rc{}; GetClientRect(g.hwnd, &rc);
@@ -307,12 +321,12 @@ void Layout() {
     mv(ID_LBL_OUT, m, 126, 145, 22); mv(ID_OUT_PATH, m + 150, 122, cw - 250, 26); mv(ID_BTN_OUT, W - m - 92, 121, 92, 28);
     mv(ID_LBL_RES, m, 160, 145, 22); mv(ID_THRESH, m + 150, 156, 75, 26); mv(ID_SCALE, m + 235, 156, 160, 120);
 
-    int col2 = m + cw / 2;
-    mv(ID_CHK_YTD, m, 194, cw / 2 - 10, 22); mv(ID_CHK_YDR_TEX, m, 220, cw / 2 - 10, 22);
-    mv(ID_CHK_LOD, m, 246, cw / 2 - 10, 22); mv(ID_CHK_HI_YTD, m, 272, cw / 2 - 10, 22);
-    mv(ID_CHK_HI_YDR, col2, 194, cw / 2 - 10, 22); mv(ID_CHK_HI_YFT, col2, 220, cw / 2 - 10, 22);
-    mv(ID_CHK_SKIP_HI, col2, 246, cw / 2 - 10, 22); mv(ID_CHK_FAST_MIP, col2, 272, cw / 2 - 10, 22);
-    mv(ID_CHK_IN_PLACE, m, 300, cw, 22);
+    int col2 = m + cw / 2, colW = cw / 2 - 10;
+    FitCheck(ID_CHK_YTD, m, 194, colW, 22);       FitCheck(ID_CHK_YDR_TEX, m, 220, colW, 22);
+    FitCheck(ID_CHK_LOD, m, 246, colW, 22);       FitCheck(ID_CHK_HI_YTD, m, 272, colW, 22);
+    FitCheck(ID_CHK_HI_YDR, col2, 194, colW, 22); FitCheck(ID_CHK_HI_YFT, col2, 220, colW, 22);
+    FitCheck(ID_CHK_SKIP_HI, col2, 246, colW, 22); FitCheck(ID_CHK_FAST_MIP, col2, 272, colW, 22);
+    FitCheck(ID_CHK_IN_PLACE, m, 300, cw, 22);
     mv(ID_BTN_PREVIEW, m + 150, 330, 175, 32); mv(ID_BTN_RUN, m + 335, 330, 195, 32);
 
     mv(ID_AN_IN, m, 88, cw - 196, 26); mv(ID_AN_FOLDER, W - m - 188, 87, 90, 28); mv(ID_AN_FILES, W - m - 92, 87, 92, 28);
@@ -336,6 +350,7 @@ void Layout() {
     MoveWindow(g.log, m, logTop + 32, cw, logH - 36, TRUE);
     MoveWindow(g.prog, m, H - 30, cw - 220, 14, TRUE);
     MoveWindow(g.status, W - m - 210, H - 32, 210, 20, TRUE);
+    InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
 void ShowPage(int p) {
@@ -378,9 +393,9 @@ void ApplyLang() {
     SetWindowTextW(GetDlgItem(g.hwnd, ID_BTN_FILES), L(L"Files...", L"Файлы...", L"Файли...", L"Dateien..."));
     SetWindowTextW(GetDlgItem(g.hwnd, ID_BTN_OUT), L(L"Browse...", L"Обзор...", L"Огляд...", L"Ordner..."));
     SetWindowTextW(GetDlgItem(g.hwnd, ID_BTN_PREVIEW), L(L"Dry-Run (Scan)", L"Разведка (Dry-Run)", L"Розвідка (Dry-Run)", L"Testlauf (Scan)"));
-    SetWindowTextW(GetDlgItem(g.hwnd, ID_BTN_RUN), L(L"Optimize!", L"Оптимизировать!", L"Оптимізувати!", L"Optimieren!"));
-    SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_YTD), L(L"Optimize YTD textures", L"Сжимать текстуры YTD", L"Стискати текстури YTD", L"YTD-Texturen optimieren"));
-    SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_YDR_TEX), L(L"Optimize YDR embedded textures", L"Сжимать текстуры внутри YDR", L"Стискати текстури в YDR", L"Eingebettete YDR-Texturen"));
+    SetWindowTextW(GetDlgItem(g.hwnd, ID_BTN_RUN), L(L"Compress!", L"Сжать!", L"Стиснути!", L"Komprimieren!"));
+    SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_YTD), L(L"Compress YTD textures", L"Сжимать текстуры YTD", L"Стискати текстури YTD", L"YTD-Texturen komprimieren"));
+    SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_YDR_TEX), L(L"Compress YDR embedded textures", L"Сжимать текстуры внутри YDR", L"Стискати текстури в YDR", L"Eingebettete YDR-Texturen"));
     SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_LOD), L(L"Replace High LOD -> Medium (YDR)", L"Заменить High LOD на Medium (YDR)", L"Замінити High LOD на Medium", L"High-LOD -> Medium (YDR)"));
     SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_HI_YTD), L(L"HI Cleaner: remove +hi / +hidr / +hifr YTD", L"HI Cleaner: удалить +hi / +hidr / +hifr YTD", L"HI Cleaner: видалити +hi YTD", L"HI: +hi/+hidr/+hifr YTD entfernen"));
     SetWindowTextW(GetDlgItem(g.hwnd, ID_CHK_HI_YDR), L(L"Remove _hi.ydr (weapons)", L"Удалить _hi.ydr (оружие)", L"Видалити _hi.ydr (зброя)", L"_hi.ydr entfernen (Waffen)"));
@@ -422,15 +437,15 @@ void ApplyLang() {
     if (!g.busy) SetWindowTextW(g.status, L(L"Ready to purge", L"Готов к работе", L"Готовий до роботи", L"Bereit"));
     if (!g.logDirty) {
         SetWindowTextW(g.log, L(
-            L"Kodoev-GTAVOptimizer ready. Drop RPFs/mods — zero mercy for 4K bloat.\r\n",
-            L"Kodoev-GTAVOptimizer готов. Кидай RPF/моды — пощады 4K-мусору не будет.\r\n",
-            L"Kodoev-GTAVOptimizer готовий. Кидай RPF/моди сюди.\r\n",
-            L"Kodoev-GTAVOptimizer bereit. RPF/Mods ablegen — keine Gnade für 4K-Bloat.\r\n"));
+            L"Kodoev-GTAVCompressor ready. Drop RPFs/mods — zero mercy for 4K bloat.\r\n",
+            L"Kodoev-GTAVCompressor готов. Кидай RPF/моды — пощады 4K-мусору не будет.\r\n",
+            L"Kodoev-GTAVCompressor готовий. Кидай RPF/моди сюди.\r\n",
+            L"Kodoev-GTAVCompressor bereit. RPF/Mods ablegen — keine Gnade für 4K-Bloat.\r\n"));
     }
 
     SetTip(g.langCb, L(L"Switch interface language (EN / RU / UK / DE).", L"Переключить язык интерфейса.", L"Змінити мову інтерфейсу.", L"Sprache der Oberfläche wechseln."));
     SetTip(g.themeCb, L(L"Switch System / Light / Dark window theme.", L"Переключить системную, светлую или тёмную тему.", L"Змінити тему оформлення.", L"Zwischen System-, hellem und dunklem Design wechseln."));
-    TipId(ID_IN_PATH, L(L"Folder or files (.rpf, .ytd, .ydr). Drag & Drop supported!", L"Папка или файлы (.rpf, .ytd, .ydr). Можно перетащить мышкой!", L"Тека або файли (.rpf, .ytd, .ydr).", L"Ordner oder Dateien (.rpf, .ytd, .ydr)."));
+    TipId(ID_IN_PATH, L(L"Folder or files (.rpf, .ytd, .ydr). Drag & Drop multiple files supported!", L"Папка или файлы (.rpf, .ytd, .ydr). Можно перетаскивать несколько файлов!", L"Тека або файли (.rpf, .ytd, .ydr).", L"Ordner oder Dateien (.rpf, .ytd, .ydr)."));
     TipId(ID_BTN_FOLDER, L(L"Pick a source folder (scans recursively).", L"Выбрать папку (рекурсивный скан).", L"Вибрати теку.", L"Quellordner wählen."));
     TipId(ID_BTN_FILES, L(L"Pick one or more .rpf/.ytd/.ydr files.", L"Выбрать один или несколько файлов.", L"Вибрати файли.", L"Dateien wählen."));
     TipId(ID_OUT_PATH, L(L"Optional output folder. Leave empty to save beside originals.", L"Папка вывода (опционально). Пусто — сохранит рядом.", L"Тека виводу (опційно).", L"Optionaler Zielordner."));
@@ -443,7 +458,7 @@ void ApplyLang() {
     TipId(ID_CHK_HI_YTD, L(L"Remove +hi.ytd, +hidr.ytd, +hifr.ytd high-res texture files.", L"Удалить +hi.ytd, +hidr.ytd, +hifr.ytd из RPF.", L"Видалити +hi YTD з RPF.", L"+hi/+hidr/+hifr.ytd aus RPFs entfernen."));
     TipId(ID_CHK_HI_YDR, L(L"Remove *_hi.ydr weapon models (keeps base .ydr).", L"Удалить *_hi.ydr модели оружия (базовые .ydr остаются).", L"Видалити *_hi.ydr зброї.", L"*_hi.ydr Waffenmodelle entfernen."));
     TipId(ID_CHK_HI_YFT, L(L"Remove *_hi.yft vehicle models (keeps base .yft).", L"Удалить *_hi.yft модели машин (базовые .yft остаются).", L"Видалити *_hi.yft авто.", L"*_hi.yft Fahrzeugmodelle entfernen."));
-    TipId(ID_CHK_SKIP_HI, L(L"Protect +hi YTDs during texture optimization (recommended).", L"Не сжимать +hi YTD файлы (рекомендуется).", L"Не стискати +hi YTD.", L"+hi-YTDs nicht verkleinern (empfohlen)."));
+    TipId(ID_CHK_SKIP_HI, L(L"Protect +hi YTDs during texture compression (recommended).", L"Не сжимать +hi YTD файлы (рекомендуется).", L"Не стискати +hi YTD.", L"+hi-YTDs nicht verkleinern (empfohlen)."));
     TipId(ID_CHK_FAST_MIP, L(L"[Test] Drops top mip levels without re-encoding!\r\nIf YTD/YDR compression is ON: re-encodes textures without mips.\r\nIf OFF: skips textures without mips.", L"[Тест] Срезает верхние мип-уровни без перекодирования!\r\nЕсли сжатие вкл: перекодирует текстуры без мипов.\r\nЕсли выкл: пропускает их.", L"[Тест] Зрізає верхні міпи без перекодування!", L"[Test] Entfernt obere Mips ohne Neukodierung!"));
     TipId(ID_CHK_IN_PLACE, L(L"Verifies .tmp archive and atomically replaces originals.", L"Проверяет .tmp и заменяет оригиналы на месте (экономит место).", L"Перевіряє .tmp і замінює оригінали.", L"Prüft .tmp und ersetzt Originale direkt."));
     TipId(ID_BTN_PREVIEW, L(L"Dry-run scan: prints what would change without writing files.", L"Пробный прогон: показывает статистику без записи на диск.", L"Пробний прогін без запису.", L"Testlauf ohne Schreibvorgang."));
@@ -460,6 +475,7 @@ void ApplyLang() {
     TipId(ID_SAVE_LOG, L(L"Saves log to .txt file.", L"Сохраняет лог в .txt.", L"Зберегти лог у .txt.", L"Log als .txt speichern."));
     TipId(ID_CLEAR_LOG, L(L"Clears output log.", L"Очищает лог.", L"Очистити лог.", L"Log leeren."));
     SetTip(g.stopBtn, L(L"Safely stops active operation.", L"Безопасно останавливает задачу.", L"Безпечно зупинити.", L"Vorgang sicher abbrechen."));
+    Layout();
 }
 
 std::vector<fs::path> ParseInputs(const std::wstring& s) {
@@ -478,7 +494,10 @@ std::vector<std::string> ParseSkips() {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         while (!line.empty() && line.front() == ' ') line.erase(line.begin());
         if (!line.empty() && line[0] != '#') {
-            for (char& c : line) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (char& c : line) {
+                if (c == '\\') c = '/';
+                else c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
             out.push_back(line);
         }
     }
@@ -504,7 +523,7 @@ bool CheckLowSpace(const std::vector<fs::path>& inputs, const fs::path& outDir) 
             L"Мало места на диске! Всё равно продолжить?",
             L"Мало місця на диску! Продовжити?",
             L"Wenig Speicherplatz auf dem Ziellaufwerk! Trotzdem fortfahren?"),
-            L"Kodoev-GTAVOptimizer", MB_ICONWARNING | MB_YESNO) == IDYES;
+            L"Kodoev-GTAVCompressor", MB_ICONWARNING | MB_YESNO) == IDYES;
     return true;
 }
 
@@ -540,7 +559,7 @@ void PickFiles(int targetId, const wchar_t* filter, bool multi) {
                 L"Добавить к текущему списку?\r\nДа = Добавить, Нет = Заменить",
                 L"Додати до списку?\r\nТак = Додати, Ні = Замінити",
                 L"Zur aktuellen Liste hinzufügen?\r\nJa = Hinzufügen, Nein = Ersetzen"),
-                L"Kodoev-GTAVOptimizer", MB_ICONQUESTION | MB_YESNOCANCEL);
+                L"Kodoev-GTAVCompressor", MB_ICONQUESTION | MB_YESNOCANCEL);
             if (ch == IDCANCEL) return;
             if (ch == IDYES) {
                 std::vector<std::wstring> merged;
@@ -586,7 +605,7 @@ void RunMain(bool dry) {
     if (inputs.empty()) {
         MessageBoxW(g.hwnd, L(L"Select input folder or files first.", L"Сначала выберите папку или файлы.",
             L"Спочатку виберіть теку або файли.", L"Zuerst Quellordner oder Dateien wählen."),
-            L"Kodoev-GTAVOptimizer", MB_ICONWARNING);
+            L"Kodoev-GTAVCompressor", MB_ICONWARNING);
         return;
     }
     auto chk = [](int id) { return SendMessageW(GetDlgItem(g.hwnd, id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
@@ -601,12 +620,12 @@ void RunMain(bool dry) {
     if (!cfg.opt_ytd && !cfg.opt_ydr_tex && !cfg.replace_lod && !cfg.clean_hi_ytd && !cfg.clean_hi_ydr && !cfg.clean_hi_yft) {
         MessageBoxW(g.hwnd, L(L"Select at least one operation.", L"Выберите хотя бы одну операцию.",
             L"Виберіть хоча б одну операцію.", L"Mindestens eine Aktion wählen."),
-            L"Kodoev-GTAVOptimizer", MB_ICONWARNING);
+            L"Kodoev-GTAVCompressor", MB_ICONWARNING);
         return;
     }
     std::wstring thrTxt = TrimUnquote(GetTxt(GetDlgItem(g.hwnd, ID_THRESH)));
     int th = thrTxt.empty() ? 128 : _wtoi(thrTxt.c_str());
-    if (th < 1 || th > 65535) { MessageBoxW(g.hwnd, L"Min Res: 1..65535", L"Kodoev-GTAVOptimizer", MB_ICONWARNING); return; }
+    if (th < 1 || th > 65535) { MessageBoxW(g.hwnd, L"Min Res: 1..65535", L"Kodoev-GTAVCompressor", MB_ICONWARNING); return; }
     cfg.threshold = static_cast<unsigned>(th);
     cfg.passes = static_cast<unsigned>(SendMessageW(GetDlgItem(g.hwnd, ID_SCALE), CB_GETCURSEL, 0, 0) + 1);
     cfg.lang = static_cast<int>(g.lang);
@@ -617,7 +636,7 @@ void RunMain(bool dry) {
         L"In-place ПЕРЕЗАПИШЕТ оригиналы после проверки. Продолжить?",
         L"In-place ПЕРЕЗАПИШЕ оригінали. Продовжити?",
         L"In-place ÜBERSCHREIBT Originale nach Prüfung. Fortfahren?"),
-        L"Kodoev-GTAVOptimizer", MB_ICONWARNING | MB_YESNO) != IDYES) return;
+        L"Kodoev-GTAVCompressor", MB_ICONWARNING | MB_YESNO) != IDYES) return;
     if (!dry && !CheckLowSpace(inputs, outDir)) return;
     g.lastOut = dry ? L"" : (outDir.empty() ? inputs.front().wstring() : outDir.wstring());
     LaunchWorker([inputs, outDir, cfg]() { g.engine->RunUnified(inputs, outDir, cfg); });
@@ -639,7 +658,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(g.tip, TTM_ACTIVATE, TRUE, 0);
         }
 
-        g.hdr = AddCtrl(-1, L"STATIC", L"Kodoev-GTAVOptimizer", SS_LEFT, 0);
+        g.hdr = AddCtrl(-1, L"STATIC", L"Kodoev-GTAVCompressor", SS_LEFT, 0);
         SendMessageW(g.hdr, WM_SETFONT, reinterpret_cast<WPARAM>(g.fontBold), TRUE);
         g.langCb = AddCtrl(-1, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, ID_LANG);
         for (auto s : {L"Lang: English", L"Язык: Русский", L"Мова: Українська", L"Sprache: Deutsch"})
@@ -701,7 +720,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g.status = AddCtrl(-1, L"STATIC", L"", SS_RIGHT, ID_STATUS);
 
         DragAcceptFiles(hwnd, TRUE);
-        LoadCfg(); ApplyLang(); ShowPage(g.page); Layout(); ApplyTheme(); UpdateUiEnabled();
+        LoadCfg(); ApplyLang(); ShowPage(g.page); ApplyTheme(); UpdateUiEnabled();
         return 0;
     }
     case WM_SIZE: Layout(); return 0;
@@ -712,15 +731,33 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DROPFILES: {
         HDROP d = reinterpret_cast<HDROP>(wp);
         UINT cnt = DragQueryFileW(d, 0xFFFFFFFF, nullptr, 0);
-        std::wstring joined;
+        std::vector<std::wstring> incoming;
         for (UINT i = 0; i < cnt; ++i) {
             UINT len = DragQueryFileW(d, i, nullptr, 0);
-            std::wstring p(len, 0); DragQueryFileW(d, i, p.data(), len + 1);
-            if (!joined.empty()) joined += L" | "; joined += p;
+            std::wstring p(len + 1, 0);
+            DragQueryFileW(d, i, p.data(), len + 1);
+            p.resize(len);
+            if (!p.empty()) incoming.push_back(std::move(p));
         }
         DragFinish(d);
+        if (incoming.empty()) return 0;
+
         int id = (g.page == 1) ? ID_AN_IN : (g.page == 2 ? ID_TL_IN : ID_IN_PATH);
-        if (!joined.empty()) SetWindowTextW(GetDlgItem(hwnd, id), joined.c_str());
+        HWND ed = GetDlgItem(hwnd, id);
+        if (g.page == 2) {
+            SetWindowTextW(ed, incoming.front().c_str());
+            return 0;
+        }
+        std::vector<std::wstring> merged;
+        for (const auto& ex : ParseInputs(GetTxt(ed))) merged.push_back(ex.wstring());
+        for (const auto& nw : incoming) {
+            bool dup = false;
+            for (const auto& m : merged) if (!lstrcmpiW(m.c_str(), nw.c_str())) { dup = true; break; }
+            if (!dup) merged.push_back(nw);
+        }
+        std::wstring joined;
+        for (const auto& item : merged) { if (!joined.empty()) joined += L" | "; joined += item; }
+        SetWindowTextW(ed, joined.c_str());
         return 0;
     }
     case WM_ERASEBKGND:
@@ -798,7 +835,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else if (OpenClipboard(hwnd)) {
                 EmptyClipboard(); auto w = Utf8ToW(row.full_path);
                 HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * 2);
-                if (m) { std::memcpy(GlobalLock(m), w.c_str(), (w.size() + 1) * 2); GlobalUnlock(m); SetClipboardData(CF_UNICODETEXT, m); }
+                if (m) {
+                    if (void* ptr = GlobalLock(m)) {
+                        std::memcpy(ptr, w.c_str(), (w.size() + 1) * 2);
+                        GlobalUnlock(m);
+                        if (!SetClipboardData(CF_UNICODETEXT, m)) GlobalFree(m);
+                    } else GlobalFree(m);
+                }
                 CloseClipboard();
             }
             return 0;
@@ -885,7 +928,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             L"Задача ещё выполняется. Остановить и выйти?",
             L"Задача ще виконується. Зупинити та вийти?",
             L"Ein Vorgang läuft noch. Abbrechen und beenden?"),
-            L"Kodoev-GTAVOptimizer", MB_ICONWARNING | MB_YESNO) != IDYES) return 0;
+            L"Kodoev-GTAVCompressor", MB_ICONWARNING | MB_YESNO) != IDYES) return 0;
         DestroyWindow(hwnd); return 0;
     case WM_DESTROY:
         if (g.engine) g.engine->RequestStop();
@@ -906,9 +949,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-    wc.lpszClassName = L"KodoevGTAVOptimizerClass";
+    wc.lpszClassName = L"KodoevGTAVCompressorClass";
     RegisterClassExW(&wc);
-    CreateWindowExW(0, wc.lpszClassName, L"Kodoev-GTAVOptimizer",
+    CreateWindowExW(0, wc.lpszClassName, L"Kodoev-GTAVCompressor",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE,
         CW_USEDEFAULT, CW_USEDEFAULT, 962, 670, nullptr, nullptr, inst, nullptr);
     MSG m;
