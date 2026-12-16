@@ -1,4 +1,4 @@
-# Kodoev-GTAVOptimizer
+# Kodoev-GTAVCompressor
 
 a some lightweight, native Win32 C++20 asset optimizer and bloat analyzer blah blah for GTA V (powered by `ragekit`). Built for low-end PCs with zero bloated GUI frameworks, woooow, how great... (apparently it doesn't run on win7 so i don know i have to fix it or something...)
 
